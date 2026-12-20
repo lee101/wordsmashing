@@ -82,6 +82,7 @@ class PageRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertIn("xml", headers["content-type"])
         self.assertIn(b"<urlset", body)
+        self.assertIn(b"/daily</loc>", body)
         for key in fixtures.LEARN_ENGLISH_LEVELS:
             self.assertIn(f"/learn-english/{key}".encode(), body)
 

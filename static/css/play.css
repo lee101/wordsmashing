@@ -15,3 +15,9 @@
 .ws-daily-result p{margin:2px 0;font-size:17px}
 .ws-daily-streak{font-weight:700;color:#1f6f8b}
 .ws-daily-next{font-size:14px!important;color:#4a5570}
+.main-game-wrapper .gameon-level-controls{position:relative}
+.main-game-wrapper .mm-end-condition{min-height:42px}
+.main-game-wrapper .mm-volume{position:absolute;top:0;right:2px;z-index:12;float:none}
+.main-game-wrapper .gameon-starbar__star{line-height:30px}
+.main-game-wrapper .gameon-level-controls .gameon-starbar__center-message{margin-top:4px}
+@media (max-width:600px){.main-game-wrapper .gameon-level-controls .gameon-starbar__center-message{margin-top:12px}}
