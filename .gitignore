@@ -44,3 +44,4 @@ monitoring/state/
 monitoring/errors/
 monitor/logs/
 monitors/*.log
+gameon.db*
