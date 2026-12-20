@@ -1,0 +1,7 @@
+.ws-fit .gameon-level-controls,.ws-fit .gameon-level-controls--small-tiles{max-width:min(96vw,560px);padding:0 4px}
+.ws-fit .gameon-starbar{margin-right:34px}
+.ws-fit .gameon-board td,.ws-fit .gameon-board--small-tiles td{width:var(--ws-cell);height:var(--ws-cell);padding:0}
+.ws-fit .gameon-board .btn-lg,.ws-fit .gameon-board--small-tiles .btn-lg{width:calc(var(--ws-cell) - 6px);height:calc(var(--ws-cell) - 6px);font-size:calc(var(--ws-cell) * .48);line-height:1;padding:0;position:relative;touch-action:manipulation}
+.ws-fit .gameon-board .btn-sm{width:calc(var(--ws-cell) * .5);height:calc(var(--ws-cell) * .5);font-size:calc(var(--ws-cell) * .28);padding:0}
+.ws-fit .gameon-btn-extra{font-size:calc(var(--ws-cell) * .2);top:auto;bottom:2px;left:4px;line-height:1}
+.ws-fit .gameon-board .btn{-webkit-tap-highlight-color:transparent}

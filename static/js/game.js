@@ -201,7 +201,7 @@ var wordsmashing = new (function () {
                     $renderedTile.attr('data-toggle', 'popover');
                     $renderedTile.attr('data-placement', 'top');
                     $renderedTile.attr('data-trigger', 'manual');
-                    $renderedTile.attr('data-content', 'Click a letter to select it');
+                    $renderedTile.attr('data-content', 'Tap a letter to pick it up');
 
                     return $renderedTile;
                 };
