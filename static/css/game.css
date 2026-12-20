@@ -241,3 +241,41 @@
   .main-game-wrapper .mm-end-condition { font-size: 16px; }
 }
 .main-game-wrapper .gameon-starbar__track { max-width: 100%; }
+
+/* ---------- Results screen ---------- */
+.ws-result { text-align: center; margin: 14px auto 4px; }
+.ws-result__stars { display: flex; justify-content: center; gap: 6px; }
+.ws-result__star {
+  font-size: 64px;
+  line-height: 1;
+  color: #cfd3df;
+  text-shadow: 0 2px 0 #fff;
+}
+.ws-result__star:nth-child(2) { font-size: 80px; transform: translateY(-10px); }
+.ws-result__star.is-on {
+  color: #ffb300;
+  text-shadow: 0 3px 0 #c77800, 0 0 18px rgba(255, 193, 7, .7);
+  animation: ws-star-pop .55s cubic-bezier(.2, 1.7, .4, 1) both;
+}
+.ws-result__star:nth-child(2).is-on { animation-name: ws-star-pop-mid; }
+@keyframes ws-star-pop { 0% { transform: scale(0) rotate(-60deg); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+@keyframes ws-star-pop-mid { 0% { transform: translateY(-10px) scale(0) rotate(-60deg); opacity: 0 } 100% { transform: translateY(-10px) scale(1); opacity: 1 } }
+.ws-result__score { font: 900 44px/1.1 "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color: #2b2d42; font-variant-numeric: tabular-nums; }
+.ws-result__label { font-size: 14px; font-weight: 700; color: #6b7088; text-transform: uppercase; letter-spacing: .12em; }
+.ws-done .mm-end-message p { font-size: 22px; font-weight: 800; color: #8e1b1b; margin: 6px 0 10px; }
+.ws-done .gameon-level-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 360px; }
+.ws-done .gameon-level-controls .left,
+.ws-done .gameon-level-controls .right { float: none; }
+.ws-done .gameon-level-controls .clear { display: none; }
+.ws-done .gameon-level-controls .right { order: -1; flex: 1 1 100%; }
+.ws-done .gameon-level-controls .right .btn { width: 100%; }
+.ws-done .ws-next-primary {
+  font-size: 26px;
+  font-weight: 800;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #43a047, #2e7d32);
+  box-shadow: 0 4px 0 #1b5e20, 0 8px 16px rgba(0, 0, 0, .2);
+  animation: ws-next-pulse 1.6s ease-in-out 1.2s infinite;
+}
+@keyframes ws-next-pulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.04) } }
+@media (prefers-reduced-motion: reduce) { .ws-result__star.is-on, .ws-done .ws-next-primary { animation: none !important; } }

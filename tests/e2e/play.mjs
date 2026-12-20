@@ -48,6 +48,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 1366, height: 800 }]) {
     const msg = await page.locator(".ws-fx__word").first().textContent();
     assert.match(msg, /WORD/);
     await page.waitForSelector("#mm-next-level", { timeout: 5000 });
+    assert.equal(await page.locator(".ws-result__star.is-on").count(), 3, "3 stars on results screen");
+    assert.ok(await page.locator("#mm-next-level.ws-next-primary").isVisible(), "Next is the primary action");
   });
 }
 

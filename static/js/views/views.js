@@ -141,6 +141,29 @@
             this.level = options.args[2];
         },
 
+        // Big star row (earned stars pop in one by one) + score count-up.
+        renderResultHeader: function ($html) {
+            var stars = this.starBar.numStars, score = this.starBar.getScore();
+            var out = ['<div class="ws-result" role="status"><div class="ws-result__stars" aria-label="' + stars + ' of 3 stars">'];
+            for (var i = 1; i <= 3; i++) {
+                out.push('<span class="ws-result__star' + (i <= stars ? ' is-on' : '') + '" style="animation-delay:' + (150 + i * 230) + 'ms">&#9733;</span>');
+            }
+            out.push('</div><div class="ws-result__score">' + score + '</div><div class="ws-result__label">points</div></div>');
+            var $res = $(out.join(''));
+            $html.find('.mm-starbar').first().hide().before($res);
+            var $num = $res.find('.ws-result__score');
+            if (!window.requestAnimationFrame || score <= 0) return;
+            var t0 = 0, dur = 800;
+            $num.text('0');
+            function step(t) {
+                if (!t0) t0 = t;
+                var k = Math.min(1, (t - t0) / dur);
+                $num.text(Math.round(score * (1 - Math.pow(1 - k, 3))));
+                if (k < 1) requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        },
+
         render: function () {
 
             var self = this;
@@ -164,8 +187,13 @@
                 '. Can you beat me?';
             $html.find('[data-share]').attr('data-share-text', shareText);
 
+            $html.addClass('ws-done');
+            if (!self.level.is_multiplayer) {
+                self.renderResultHeader($html);
+            }
             var $button = $html.find('#mm-next-level');
             if (self.starBar.hasWon()) {
+                $button.addClass('ws-next-primary');
                 $button.removeClass('disabled');
                 $button.find('.fa-lock').remove();
                 $button.click(function () {
