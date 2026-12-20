@@ -3,10 +3,15 @@
     window.APP = window.APP || {Routers: {}, Collections: {}, Models: {}, Views: {}};
     APP.routerViews = {};
 
-    APP.goto = function (name) {
+    APP.endGame = function () {
         if (APP.game) {
             APP.game.destruct();
+            APP.game = null;
         }
+    };
+
+    APP.goto = function (name) {
+        APP.endGame();
         APP.router.navigate(name, {trigger: true});
         return false
     };
@@ -97,40 +102,26 @@
 
     function animateTo(view) {
         var $mainbody = $('#mainbody');
-        var duration = 300;
-
-        $mainbody.fadeOut(duration, function () {
-            if (currentView) {
-                currentView.close();
+        if (currentView) {
+            currentView.close();
+        }
+        currentView = view;
+        function finishRender() {
+            $("html, body").scrollTop(0);
+            if (typeof specHelpers == 'object') {
+                specHelpers.once();
             }
-
-            currentView = view;
-            if (view.rendersAsync) {
-                view.renderCallback = function () {
-                    $mainbody.html(view.el);
-                    $mainbody.fadeIn(duration, function () {
-                        if (typeof specHelpers == 'object') {
-                            specHelpers.once();
-                        }
-                    });
-                };
-                view.render();
-            }
-            else {
-                $mainbody.html(view.render().el);
-
-                $mainbody.fadeIn(duration, function () {
-                    //scroll to top
-                    $("html, body").scrollTop(0);
-                    if (typeof specHelpers == 'object') {
-                        specHelpers.once();
-                    }
-                });
-            }
-        });
-
-        //scroll to top
-        $("html, body").scrollTop(0);
+        }
+        if (view.rendersAsync) {
+            view.renderCallback = function () {
+                $mainbody.html(view.el);
+                finishRender();
+            };
+            view.render();
+        } else {
+            $mainbody.html(view.render().el);
+            finishRender();
+        }
     }
 
     APP.refresh = function () {
@@ -156,6 +147,7 @@
                 return;
             }
 
+            APP.endGame();
             APP.currentView = pathname;
             APP.refresh();
             animateTo(new APP.Views[pathname]({args: args}));

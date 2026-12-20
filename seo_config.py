@@ -1,0 +1,38 @@
+CFG = {
+    "slug": "wordsmashing",
+    "name": "Word Smashing",
+    "tagline": "free word puzzle: slide letter tiles into words before the board fills up",
+    "description": "Word Smashing is a free browser word puzzle. Slide letter tiles on a grid to spell words up, down, forwards and backwards, chain combos and beat the filling board.",
+    "howto_title": "How to Play Word Smashing: Rules, Tips and FAQ",
+    "howto_description": "Learn how to play Word Smashing, the free word puzzle game: move letter tiles, spell words in any direction, score combos and double points.",
+    "intro": "Word Smashing is a free word puzzle for your browser. Slide letter tiles into words before the board fills up. Here are the rules, scoring and tips.",
+    "og_image": "https://wordsmashing.com/static/img/og-wordsmashing.png",
+    "play_path": "/campaign",
+    "steps": [
+        "Click a letter tile, then click an empty square to move it. The tile needs a clear path to get there.",
+        "Line up letters to spell words across, down, forwards or backwards.",
+        "Three new letters grow onto the board every turn, so make words to clear space.",
+        "Words must meet the minimum length for your level: 2 letters on Easy, 3 on Medium and 4 on Hard.",
+        "The game ends when the board is full. Your score is the sum of letter points plus bonuses.",
+    ],
+    "tips": [
+        "Trace the path before you pick up a tile, so you do not box yourself in.",
+        "Read every row and column from both ends, because reversed words count.",
+        "Set up a square where a row and a column both need the same letter to earn Double Points.",
+        "Make a word on consecutive turns to build a combo and bonus points.",
+        "Short words on Easy clear room fast; plan two partial words at once on Hard.",
+    ],
+    "faqs": [
+        ("Is Word Smashing free?", "Yes. Word Smashing is free to play in any modern browser with no download or account."),
+        ("Can I play Word Smashing with a friend?", "Yes. The versus mode lets you play red against blue with 1 Player or 2 Player options."),
+        ("Do words count backwards?", "Yes. Words count when they run up, down, forwards or backwards."),
+        ("What is a combo?", "Making a word on consecutive turns raises your combo counter, which gives bonus points from the second word in a row."),
+        ("Can I use Word Smashing to learn English?", "Yes. The Learn English levels group target words by theme such as colors, animals, foods and months."),
+    ],
+    "links": [
+        ("/blog/word-puzzle-tips-board-control", "Word puzzle tips: keep your board open and your combos rolling"),
+        ("/blog/build-vocabulary-with-word-puzzles", "Build your English vocabulary with themed word puzzles"),
+        ("/learn-english", "Learn English word puzzle levels"),
+        ("/versus", "Play Word Smashing head to head"),
+    ],
+}

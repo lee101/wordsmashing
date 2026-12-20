@@ -25,18 +25,17 @@
     <script defer src="{{ static_url }}/gameon/static/js/jquery-1.9.1.min.js"></script>
     <script defer src="{{ static_url }}/gameon/static/js/jquery.blockUI.js"></script>
     <script defer src="{{ static_url }}/gameon/static/bower_components/bootstrap/dist/js/bootstrap.min.js"></script>
-    <script defer src="{{ static_url }}/gameon/static/js/lib/soundmanager/script/soundmanager2.js"></script>
     <script defer src="{{ static_url }}/gameon/static/js/lib/loopj-jquery-simple-slider-fa64f59/js/simple-slider.min.js"></script>
     <script defer src="{{ static_url }}/gameon/static/js/Queue.js"></script>
     <script defer src="{{ static_url }}/gameon/static/js/utils.js"></script>
     <script defer src="{{ static_url }}/gameon/static/js/wordutils.js"></script>
-    <script defer src="{{ static_url }}/gameon/static/js/gameon.js"></script>
+    <script defer src="{{ static_url }}/gameon/static/js/gameon.js?v={{ static_v }}"></script>
 {%- endmacro %}
 
 {% macro jsheaders() -%}
     <script defer src="{{ static_url }}/static/bower_components/underscore/underscore.js"></script>
     <script defer src="{{ static_url }}/static/bower_components/backbone/backbone.js"></script>
-    <script defer src="{{ static_url }}/static/bower_components/nunjucks/browser/nunjucks.js"></script>
+    <script defer src="{{ static_url }}/static/bower_components/nunjucks/browser/nunjucks-slim.min.js"></script>
 
     <script defer src="{{ static_url }}/static/js/templates.js?v={{ static_v }}"></script>
     <script defer src="{{ static_url }}/static/js/router.js?v={{ static_v }}"></script>
@@ -150,7 +149,10 @@
          data-ad-format="auto"
          data-full-width-responsive="true"></ins>
     <script>
-        (adsbygoogle = window.adsbygoogle || []).push({});
+        (function (s) {
+            var ins = s && s.previousElementSibling;
+            if (!s || (ins && ins.offsetWidth > 0)) (adsbygoogle = window.adsbygoogle || []).push({});
+        })(document.currentScript);
     </script>
 {%- endmacro %}
 

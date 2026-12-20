@@ -76,9 +76,10 @@
                     return output.join('');
                 }
             };
-            var tiles = [];
             var levels = fixtures.getLevelsByDifficulty(levelsSelf.difficulty);
+            levelsSelf.levelsList = levels;
             gameon.getUser(function (user) {
+                var tiles = [];
                 var highScores = user.getHighScores();
 
                 for (var i = 0; i < levels.length; i++) {
@@ -93,12 +94,11 @@
                     }
                     tiles.push(tile);
                 }
+                levelsSelf.board = new gameon.Board(4, 4, tiles);
+                levelsSelf.$el.html(evutils.render('templates/shared/levels.jinja2'));
+                levelsSelf.board.render(levelsSelf.$el.find('.mm-levels'));
+                levelsSelf.renderCallback();
             });
-            levelsSelf.levelsList = levels;
-            levelsSelf.board = new gameon.Board(4, 4, tiles);
-            levelsSelf.$el.html(evutils.render('templates/shared/levels.jinja2'));
-            levelsSelf.board.render(levelsSelf.$el.find('.mm-levels'));
-            levelsSelf.renderCallback();
 
             return levelsSelf;
         },

@@ -4,7 +4,7 @@ import os
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
-def compute(dirs=('static/js', 'static/css', 'templates/shared')):
+def compute(dirs=('static/js', 'static/css', 'templates/shared', 'gameon/static/js')):
     h = hashlib.sha1()
     for d in dirs:
         for dirpath, dirnames, files in os.walk(os.path.join(ROOT, d)):

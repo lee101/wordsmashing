@@ -5,6 +5,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
+    {% if static_url %}<link rel="preconnect" href="{{ static_url }}" crossorigin>{% endif %}
     {{ macros.th() }}
 
     {% block headers %}

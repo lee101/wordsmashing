@@ -5,14 +5,18 @@ import json
 import urllib.parse
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Match
+from starlette.types import ASGIApp, Receive, Scope, Send
 import logging
 
 import fixtures
 import blog
+from seo_extra import build_router as seo_router
+from seo_config import CFG as SEO_CFG
 from ws import ws
 from database import init_db
 from static_version import STATIC_V
@@ -28,15 +32,48 @@ class GameOnUtils:
 FACEBOOK_APP_ID = "138831849632195"
 FACEBOOK_APP_SECRET = "93986c9cdd240540f70efaea56a9e3f2"
 
+class CachedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200 and "cache-control" not in resp.headers:
+            qs = scope.get("query_string", b"")
+            resp.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable" if b"v=" in qs else "public, max-age=86400"
+            )
+        return resp
+
+
+class HeadToGetMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope["method"] == "HEAD":
+            head_scope = dict(scope, method="GET")
+
+            async def send_no_body(message):
+                if message["type"] == "http.response.body":
+                    await send({"type": "http.response.body", "body": b"", "more_body": False})
+                else:
+                    await send(message)
+
+            await self.app(head_scope, receive, send_no_body)
+            return
+        await self.app(scope, receive, send)
+
+
 app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=500)
+app.add_middleware(HeadToGetMiddleware)
+app.include_router(seo_router(SEO_CFG))
 
 from fastapi.responses import RedirectResponse as _Redir
 
 @app.middleware("http")
 async def legacy_domain_redirect(request, call_next):
     host = request.headers.get("host", "").split(":")[0].lower()
-    if host == "wordsmashing.com" or host == "www.wordsmashing.com":
-        url = "https://wordsmashing.v5games.com" + request.url.path
+    if host in ("wordsmashing.v5games.com", "www.wordsmashing.com"):
+        url = "https://wordsmashing.com" + request.url.path
         if request.url.query:
             url += "?" + request.url.query
         return _Redir(url, status_code=301)
@@ -47,15 +84,18 @@ templates = Jinja2Templates(directory=".")
 async def add_cache_control(request: Request, call_next):
     response = await call_next(request)
     if response.headers.get("content-type", "").startswith("text/html"):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        if response.status_code == 200 and "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400"
+        elif "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-store"
     return response
 
 @app.on_event("startup")
 async def startup_event():
     init_db()
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/gameon/static", StaticFiles(directory="gameon/static"), name="gameon_static")
+app.mount("/static", CachedStaticFiles(directory="static"), name="static")
+app.mount("/gameon/static", CachedStaticFiles(directory="gameon/static"), name="gameon_static")
 app.include_router(gameon_router)
 
 STATIC_URL = '' if ws.debug else 'https://wordsmashingstatic.wordsmashing.com'

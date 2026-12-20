@@ -36,3 +36,11 @@ sellerinfo.py
 static/js/templates.js
 wordsmashing.db
 monitors/monitor_site.log
+
+# Monitoring runtime state & logs
+.monitoring/
+monitoring/logs/
+monitoring/state/
+monitoring/errors/
+monitor/logs/
+monitors/*.log

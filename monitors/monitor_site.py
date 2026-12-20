@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
+import os
 import time
 import subprocess
 import urllib.request
 from urllib.error import URLError, HTTPError
 from datetime import datetime, timezone
 
-URL = "https://wordsmashing.v5games.com"
+URL = "https://wordsmashing.com"
 CHECK_INTERVAL = 900  # 15 minutes
-LOG_FILE = "/home/lee/code/wordsmashing/monitors/monitor_site.log"
+LOCK_FILE = "/tmp/wordsmashing_monitor.lock"
+LOG_FILE = "/nvme0n1-disk/code/wordsmashing/monitors/monitor_site.log"
+CODEX_LOCAL = os.environ.get("CODEX_LOCAL", "/usr/local/bin/codex")
+CODEX_CMD = [
+    CODEX_LOCAL,
+    "exec",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "-m",
+    "gpt-6-astra",
+    "--config",
+    "model_reasoning_effort=medium",
+]
 
-CLAUDE_PROMPT = """wordsmashing.v5games.com is DOWN and not responding.
+CLAUDE_PROMPT = """wordsmashing.com is DOWN and not responding.
 
 Investigate and fix this issue. Here's what you need to know:
 
@@ -17,37 +29,33 @@ Investigate and fix this issue. Here's what you need to know:
 - Main app: supervisor process `wordsmashing` running uvicorn on port 9799
 - Cloudflare tunnel: supervisor process `cloudflared-wordsmashing` connecting to Cloudflare
 
-## Commands to check status (sudo pw: ilu)
+## Commands to check status
 - sudo supervisorctl status wordsmashing cloudflared-wordsmashing
 - curl http://localhost:9799/
-- curl https://wordsmashing.v5games.com/
+- curl https://wordsmashing.com/
 
 ## Logs
 - Main app: /var/log/supervisor/wordsmashing.log and wordsmashing-error.log
 - Cloudflared: /var/log/supervisor/cloudflared-wordsmashing.log and cloudflared-wordsmashing-error.log
 
-## To restart services (sudo pw: ilu)
+## To restart services
 - sudo supervisorctl restart wordsmashing
 - sudo supervisorctl restart cloudflared-wordsmashing
 
 ## Project location
-/home/lee/code/wordsmashing
+/nvme0n1-disk/code/wordsmashing
 
 ## Tunnel info
-- Tunnel name: wordsmashingprod2
-- Tunnel ID: 91845a76-d46c-410c-b307-b5d6b66efaac
-- Config: /home/lee/code/wordsmashing/wordsmashing-cloudflared.yml
-- Credentials: /home/lee/.cloudflared/91845a76-d46c-410c-b307-b5d6b66efaac.json
+- Tunnel: token-based, config in /etc/supervisor/conf.d/cloudflared-wordsmashing.conf
 
 ## Common issues
-- Tunnel disconnected: restart cloudflared-wordsmashing
+- Tunnel disconnected: sudo supervisorctl restart cloudflared-wordsmashing
 - App crashed: check error log, restart wordsmashing
-- DNS routing issue: cloudflared tunnel route dns --overwrite-dns wordsmashingprod2 wordsmashing.v5games.com
 
 ## Verify fix
 After fixing, verify with:
-- curl https://wordsmashing.v5games.com/
-- jscheck https://wordsmashing.v5games.com/campaign/easy/1 (check for console errors)
+- curl https://wordsmashing.com/
+- jscheck https://wordsmashing.com/campaign/easy/1 (check for console errors)
 
 Fix the issue so the site responds again."""
 
@@ -73,31 +81,31 @@ def check_site(url: str, timeout: int = 15) -> bool:
 
 
 def run_claude_agent() -> None:
-    log("Launching claude agent to investigate...")
-    subprocess.Popen(
-        ["claude", "--dangerously-skip-permissions", "-p", CLAUDE_PROMPT],
-        cwd="/home/lee/code/wordsmashing",
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+    log("Routing outage for wordsmashing into debounced Helium agy auto-responder...")
+    subprocess.run(
+        [
+            "/usr/bin/python3",
+            "/nvme0n1-disk/code/monitoring/helium_autoresponder.py",
+            "--ingest", "--app", "wordsmashing",
+            "--kind", "outage",
+            "--message", f"{URL} health check failed",
+            "--dispatch",
+        ],
+        cwd="/nvme0n1-disk/code/monitoring",
+        timeout=30,
+        check=False,
     )
 
-
 def main():
-    log(f"Starting monitor for {URL}, interval={CHECK_INTERVAL}s")
-    last_down = False
-
-    while True:
-        ok = check_site(URL)
-        if ok:
-            log(f"{URL} UP")
-            last_down = False
-        else:
-            log(f"{URL} DOWN")
-            if not last_down:
-                run_claude_agent()
-            last_down = True
-
-        time.sleep(CHECK_INTERVAL)
+    import os
+    ok = check_site(URL)
+    if ok:
+        log(f"{URL} UP")
+        if os.path.exists(LOCK_FILE):
+            os.remove(LOCK_FILE)
+    else:
+        log(f"{URL} DOWN")
+        run_claude_agent()
 
 
 if __name__ == "__main__":

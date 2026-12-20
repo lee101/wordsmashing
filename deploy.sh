@@ -20,6 +20,8 @@ echo -e "\n${YELLOW}Step 2: Syncing static files to R2${NC}"
 R2_ENDPOINT="https://f76d25b8b86cfa5638f43016510d8f77.r2.cloudflarestorage.com"
 SYNC_OPTS=(--endpoint-url "$R2_ENDPOINT" --cache-control "public, max-age=3600" --exclude "*.psd" --exclude ".DS_Store")
 
+# Pre-R2 secret & sensitive-file scan (gitleaks + redacted rules)
+/usr/bin/python3 /nvme0n1-disk/code/monitoring/r2_secret_guard.py ./static ./gameon/static ./templates || exit 1
 aws s3 sync ./static s3://wordsmashingstatic/static "${SYNC_OPTS[@]}"
 aws s3 sync ./gameon/static s3://wordsmashingstatic/gameon/static "${SYNC_OPTS[@]}"
 aws s3 sync ./templates s3://wordsmashingstatic/templates "${SYNC_OPTS[@]}"

@@ -7,9 +7,10 @@ gameon.loadSound('moving', S + '/static/music/moving-letter.m4a');
 
 words = {};
 jQuery.get(S + '/static/js/american-english.txt', function (data) {
-    wordslist = data.split('\n');
-    for (var i = 0; i < wordslist.length; i++) {
-        words[wordslist[i]] = 1;
+    var lines = data.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+        var w = lines[i].trim();
+        if (w) words[w] = 1;
     }
 });
 
@@ -34,16 +35,35 @@ var wordsmashing = new (function () {
             gameon.loopSound("theme");
 
             gameState.players_turn = 1;
+            gameState.isAnimating = false;
+            gameState.destroyed = false;
+            gameState._aiTimer = null;
+            gameState._aiRaf = 0;
             var tiles = gameState.initialBoardTiles();
             gameState.board = new gameon.Board(level.width, level.height, tiles);
 
             var $html = $(evutils.render('templates/shared/game.jinja2'));
             gameState.board.render($html.find('.gameon-board'));
             gameState.destruct = function () {
+                gameState.destroyed = true;
+                gameState.isAnimating = false;
+                if (gameState._aiTimer) {
+                    clearTimeout(gameState._aiTimer);
+                    gameState._aiTimer = null;
+                }
+                if (gameState._aiRaf) {
+                    cancelAnimationFrame(gameState._aiRaf);
+                    gameState._aiRaf = 0;
+                }
+                gameon.unblockUI();
                 gameon.cleanBoards();
                 gameon.pauseSound("theme");
                 if (gameState.clock) {
-                    gameState.clock.reset();
+                    if (typeof gameState.clock.destroy === 'function') {
+                        gameState.clock.destroy();
+                    } else {
+                        gameState.clock.reset();
+                    }
                 }
             };
 
@@ -293,14 +313,30 @@ var wordsmashing = new (function () {
             }
         }
 
+        function updateSelectionVisual(tile) {
+            if (!tile || !gameState.board) return;
+            var $el = gameState.board.getRenderedTile(tile.yPos, tile.xPos);
+            if ($el && $el.length) {
+                var $btn = $el.is('button') ? $el : $el.find('button').first();
+                if ($btn.length) {
+                    $btn.toggleClass('btn-warning', !!tile.selected)
+                        .toggleClass('btn-danger', !tile.selected && !!tile.isRed)
+                        .toggleClass('btn-primary', !tile.selected && !tile.isRed);
+                    return;
+                }
+            }
+            tile.reRender();
+        }
+
         gameState.currentSelected = null;
         gameState.unselectAll = function () {
             if (!gameState.currentSelected) {
                 return;
             }
-            gameState.currentSelected.selected = false;
-            gameState.currentSelected.reRender();
+            var prev = gameState.currentSelected;
+            prev.selected = false;
             gameState.currentSelected = null;
+            updateSelectionVisual(prev);
         };
 
         gameState.moveFromTo = function (startTile, endTile) {
@@ -312,22 +348,29 @@ var wordsmashing = new (function () {
             self.canPassThrough = true;
 
             self.click = function () {
+                if (gameState.destroyed || gameState.isAnimating || !gameState.currentSelected) {
+                    return;
+                }
                 //moveto this
-                var path = gameState.board.getPathFromTo(gameState.currentSelected, self);
+                var movingTile = gameState.currentSelected;
+                var path = gameState.board.getPathFromTo(movingTile, self);
                 if (path) {
-                    var animationSpeed = 200;
+                    var animationSpeed = 48;
                     if (gameState.players_turn == 2 && level.computer_blue_opponent) {
-                        animationSpeed = 400;
+                        animationSpeed = 60;
                     }
+                    gameState.isAnimating = true;
                     gameon.unmuteSound('moving');
                     gameon.playSound('moving');
-                    gameon.blockUI();
-                    gameState.board.animateTileAlongPath(gameState.currentSelected, path, animationSpeed, function () {
-                        gameState.board.swapTiles(gameState.currentSelected, self);
-                        gameState.endHandler.turnEnd(gameState.currentSelected);
+                    gameState.board.animateTileAlongPath(movingTile, path, animationSpeed, function () {
+                        if (gameState.destroyed) {
+                            return;
+                        }
+                        gameState.board.swapTiles(movingTile, self);
+                        gameState.isAnimating = false;
+                        gameState.endHandler.turnEnd(movingTile);
                         gameon.muteSound('moving');
                         gameon.pauseSound('moving');
-                        gameon.unblockUI();
                     });
                 }
             };
@@ -366,6 +409,9 @@ var wordsmashing = new (function () {
                 if (!self.halfgrown) {
                     self.oldClick = self.click;
                     self.click = function () {
+                        if (gameState.destroyed || gameState.isAnimating) {
+                            return;
+                        }
                         var canClick = (self.isRed && gameState.players_turn == 1) || (!self.isRed && gameState.players_turn == 2);
                         if (!canClick) {
                             return;
@@ -379,7 +425,7 @@ var wordsmashing = new (function () {
                             gameState.currentSelected = null;
                             self.selected = false;
                         }
-                        self.reRender();
+                        updateSelectionVisual(self);
                     };
                 }
                 else {
@@ -876,11 +922,12 @@ var wordsmashing = new (function () {
                         }
                     }
                 }
+                var triggerAi = false;
                 if (level.is_multiplayer) {
                     if (gameState.players_turn == 1) {
                         gameState.players_turn = 2;
                         if (level.computer_blue_opponent) {
-                            gameState.aiHandler.makeAiMove();
+                            triggerAi = true;
                         }
                     }
                     else {
@@ -889,6 +936,9 @@ var wordsmashing = new (function () {
                 }
 
                 gameState.board.render();
+                if (triggerAi && !gameState.destroyed) {
+                    gameState.aiHandler.makeAiMove();
+                }
             };
             endSelf.scoreMove = function (startTile, endTile) {
 
@@ -1090,55 +1140,196 @@ var wordsmashing = new (function () {
         gameState.AIHandler = function () {
             var AISelf = {};
 
+            function reverseStr(s) {
+                var out = '';
+                for (var i = s.length - 1; i >= 0; i--) out += s.charAt(i);
+                return out;
+            }
+
+            function scoreFlatAt(letters, W, H, ey, ex, minLen) {
+                var matches = 0;
+                var totalScore = 0;
+                var rowBase = ey * W;
+
+                // Horizontal check
+                var leftBound = ex;
+                while (leftBound > 0 && letters[rowBase + leftBound - 1]) leftBound--;
+                var rightBound = ex;
+                while (rightBound < W - 1 && letters[rowBase + rightBound + 1]) rightBound++;
+                var maxLen = rightBound - leftBound + 1;
+                hflat:
+                for (var len = maxLen; len >= minLen; len--) {
+                    var start = Math.max(leftBound, ex - len + 1);
+                    var endMax = Math.min(ex, rightBound - len + 1);
+                    for (var s = start; s <= endMax; s++) {
+                        var w = '';
+                        for (var k = s; k < s + len; k++) w += letters[rowBase + k];
+                        if (words[w] || words[reverseStr(w)]) {
+                            matches++;
+                            totalScore += gameon.wordutils.scoreWord(w);
+                            break hflat;
+                        }
+                    }
+                }
+
+                // Vertical check
+                var topBound = ey;
+                while (topBound > 0 && letters[(topBound - 1) * W + ex]) topBound--;
+                var botBound = ey;
+                while (botBound < H - 1 && letters[(botBound + 1) * W + ex]) botBound++;
+                var maxVLen = botBound - topBound + 1;
+                vflat:
+                for (var vlen = maxVLen; vlen >= minLen; vlen--) {
+                    var vstart = Math.max(topBound, ey - vlen + 1);
+                    var vendMax = Math.min(ey, botBound - vlen + 1);
+                    for (var vs = vstart; vs <= vendMax; vs++) {
+                        var vw = '';
+                        for (var vk = vs; vk < vs + vlen; vk++) vw += letters[vk * W + ex];
+                        if (words[vw] || words[reverseStr(vw)]) {
+                            matches++;
+                            totalScore += gameon.wordutils.scoreWord(vw);
+                            break vflat;
+                        }
+                    }
+                }
+
+                if (matches === 2) {
+                    totalScore += totalScore;
+                }
+                return totalScore;
+            }
+
             AISelf.makeAiMove = function () {
-                //TODO figure out if people can move!
-                gameon.blockUI();
+                if (gameState.destroyed) {
+                    return;
+                }
 
-                //find a place to move to
-                // - find all blue movables
-                var blueTiles = [];
-                for (var y = 0; y < level.height; y++) {
-                    for (var x = 0; x < level.width; x++) {
-                        var currentTile = gameState.board.getTile(y, x);
-                        if (currentTile.isRed == false &&
-                            currentTile.letter && !currentTile.halfgrown) {
+                function computeAndMove() {
+                    gameState._aiRaf = 0;
+                    if (gameState.destroyed) {
+                        return;
+                    }
 
-                            blueTiles.push(currentTile);
+                    var W = level.width;
+                    var H = level.height;
+                    var N = W * H;
+                    var minLen = fixtures.EASY;
+                    var letters = new Array(N);
+                    var passable = new Uint8Array(N);
+                    var blueIndices = [];
+
+                    for (var y = 0; y < H; y++) {
+                        var rb = y * W;
+                        for (var x = 0; x < W; x++) {
+                            var idx = rb + x;
+                            var t = gameState.board.getTile(y, x);
+                            letters[idx] = t && t.letter ? t.letter.toLowerCase() : '';
+                            passable[idx] = t && t.canPassThrough ? 1 : 0;
+                            if (t && t.isRed === false && t.letter && !t.halfgrown) {
+                                blueIndices.push(idx);
+                            }
                         }
                     }
-                }
-                //get the move with best score
-                var maxScoreMove = [
-                    gameState.board.getTile(0, 0),
-                    gameState.board.getTile(0, 0)
-                ];
-                var maxScore = 0;
-                var totalNumMovesFound = 0;
-                for (var i = 0; i < blueTiles.length; i++) {
-                    var allMovesFrom = gameState.board.getAllReachableTilesFrom(blueTiles[i]);
-                    totalNumMovesFound += allMovesFrom.length;
-                    for (var j = 0; j < allMovesFrom.length; j++) {
-                        var currentMovesScore = gameState.endHandler.scoreMove(blueTiles[i], allMovesFrom[j]);
-                        if (currentMovesScore >= maxScore) {
-                            maxScore = currentMovesScore;
-                            maxScoreMove = [blueTiles[i], allMovesFrom[j]];
+
+                    var visited = new Int32Array(N);
+                    var queue = new Int32Array(N);
+                    var visitStamp = 0;
+                    var bestSrc = -1;
+                    var bestDst = -1;
+                    var maxScore = -1;
+                    var totalNumMovesFound = 0;
+
+                    for (var i = 0; i < blueIndices.length; i++) {
+                        var srcIdx = blueIndices[i];
+                        visitStamp++;
+                        var qHead = 0, qTail = 0;
+                        visited[srcIdx] = visitStamp;
+                        queue[qTail++] = srcIdx;
+                        var srcLetter = letters[srcIdx];
+
+                        while (qHead < qTail) {
+                            var cur = queue[qHead++];
+                            var cy = (cur / W) | 0;
+                            var cx = cur - cy * W;
+
+                            // 4-neighbor BFS
+                            var nIdx;
+                            if (cy > 0) {
+                                nIdx = cur - W;
+                                if (passable[nIdx] && visited[nIdx] !== visitStamp) {
+                                    visited[nIdx] = visitStamp;
+                                    queue[qTail++] = nIdx;
+                                }
+                            }
+                            if (cy < H - 1) {
+                                nIdx = cur + W;
+                                if (passable[nIdx] && visited[nIdx] !== visitStamp) {
+                                    visited[nIdx] = visitStamp;
+                                    queue[qTail++] = nIdx;
+                                }
+                            }
+                            if (cx > 0) {
+                                nIdx = cur - 1;
+                                if (passable[nIdx] && visited[nIdx] !== visitStamp) {
+                                    visited[nIdx] = visitStamp;
+                                    queue[qTail++] = nIdx;
+                                }
+                            }
+                            if (cx < W - 1) {
+                                nIdx = cur + 1;
+                                if (passable[nIdx] && visited[nIdx] !== visitStamp) {
+                                    visited[nIdx] = visitStamp;
+                                    queue[qTail++] = nIdx;
+                                }
+                            }
+                        }
+
+                        // queue[1..qTail-1] are all reachable target squares
+                        for (var j = 1; j < qTail; j++) {
+                            var dstIdx = queue[j];
+                            totalNumMovesFound++;
+                            var dstLetter = letters[dstIdx];
+                            letters[dstIdx] = srcLetter;
+                            letters[srcIdx] = dstLetter;
+
+                            var dy = (dstIdx / W) | 0;
+                            var dx = dstIdx - dy * W;
+                            var sc = scoreFlatAt(letters, W, H, dy, dx, minLen);
+
+                            letters[srcIdx] = srcLetter;
+                            letters[dstIdx] = dstLetter;
+
+                            if (sc >= maxScore) {
+                                maxScore = sc;
+                                bestSrc = srcIdx;
+                                bestDst = dstIdx;
+                            }
                         }
                     }
-                }
-                if (totalNumMovesFound == 0) {
-                    //no moves! TODO something
-                    gameState.endHandler.gameOver();
-                    gameon.unblockUI()
+
+                    if (totalNumMovesFound === 0 || bestSrc === -1) {
+                        gameState.endHandler.gameOver();
+                        return;
+                    }
+
+                    var srcTile = gameState.board.getTile((bestSrc / W) | 0, bestSrc % W);
+                    var dstTile = gameState.board.getTile((bestDst / W) | 0, bestDst % W);
+
+                    srcTile.click();
+                    gameState._aiTimer = setTimeout(function () {
+                        gameState._aiTimer = null;
+                        if (gameState.destroyed) {
+                            return;
+                        }
+                        dstTile.click();
+                    }, gameon.noAnimation ? 0 : 180);
                 }
 
-                //update view
-                maxScoreMove[0].click();
-                setTimeout(function () {
-                    //move there
-                    maxScoreMove[1].click();
-//                    gameon.unblockUI();
-                    //gameState.unselectAll();
-                }, 800);
+                if (!gameon.noAnimation && typeof requestAnimationFrame === 'function') {
+                    gameState._aiRaf = requestAnimationFrame(computeAndMove);
+                } else {
+                    computeAndMove();
+                }
             };
 
 
