@@ -45,3 +45,7 @@ monitoring/errors/
 monitor/logs/
 monitors/*.log
 gameon.db*
+node_modules/
+package-lock.json
+wordsmashing.db-*
+visualbench/shots/

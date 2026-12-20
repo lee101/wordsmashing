@@ -14,6 +14,7 @@
 
 {% macro cssheaders() -%}
     <link type="text/css" rel="stylesheet" href="{{ static_url }}/static/css/style.css?v={{ static_v }}"/>
+    <link type="text/css" rel="stylesheet" href="{{ static_url }}/static/css/game.css?v={{ static_v }}"/>
 {%- endmacro %}
 
 {% macro th() -%}
@@ -42,6 +43,7 @@
     <script defer src="{{ static_url }}/static/js/evutils.js?v={{ static_v }}"></script>
     <script defer src="{{ static_url }}/static/js/views/views.js?v={{ static_v }}"></script>
     <script defer src="{{ static_url }}/static/js/game.js?v={{ static_v }}"></script>
+    <link rel="preload" href="{{ static_url }}/static/js/american-english.txt" as="fetch" crossorigin="anonymous" fetchpriority="low">
 {%- endmacro %}
 
 {% macro jsvars() -%}

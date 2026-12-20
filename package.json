@@ -9,13 +9,18 @@
   "dependencies": {
     "grunt": "0.4.3",
     "grunt-contrib-less": "0.10.0",
+    "grunt-contrib-watch": "0.5.3",
     "grunt-nunjucks": "0.1.3",
-    "nunjucks": "1.0.1",
-    "grunt-contrib-watch": "0.5.3"
+    "nunjucks": "1.0.1"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "playwright": "^1.56.1"
+  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "python3 -m unittest tests.test_routes tests.test_seo_extra && node tests/e2e/play.mjs",
+    "test:e2e": "node tests/e2e/play.mjs",
+    "visualbench": "node visualbench/run.mjs && node visualbench/fx.mjs",
+    "serve": "DEV=true .venv/bin/uvicorn main_fastapi:app --port 9811"
   },
   "repository": {
     "type": "git",

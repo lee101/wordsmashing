@@ -1,0 +1,13 @@
+import { chromium } from "playwright";
+const b = await chromium.launch({channel:"chromium"});
+const ctx = await b.newContext({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+const p = await ctx.newPage();
+const rows=[];
+p.on("response", async r => { try { const h = await r.allHeaders(); const len = (await r.body()).length; rows.push([len, h["content-encoding"]||"", r.url().slice(0,110)]); } catch(e){} });
+const t0=Date.now();
+await p.goto(process.argv[2], {waitUntil:"load"});
+const tl=Date.now()-t0;
+await p.waitForTimeout(3000);
+const perf = await p.evaluate(()=>{const n=performance.getEntriesByType("navigation")[0]; const fcp=performance.getEntriesByName("first-contentful-paint")[0]; return {dcl:Math.round(n.domContentLoadedEventEnd), load:Math.round(n.loadEventEnd), fcp: fcp&&Math.round(fcp.startTime), transfer: performance.getEntriesByType("resource").reduce((a,r)=>a+r.transferSize,0)}});
+rows.sort((a,b)=>b[0]-a[0]); console.log(rows.slice(0,25).map(r=>r.join("  ")).join("\n")); console.log("count",rows.length,"total decoded",rows.reduce((a,r)=>a+r[0],0), perf, "loadwall", tl);
+await b.close();

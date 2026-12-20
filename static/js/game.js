@@ -5,14 +5,37 @@ gameon.loadSound('win', S + '/gameon/static/music/winning-level.mp3');
 gameon.loadSound('moved', S + '/static/music/moved-letter.m4a');
 gameon.loadSound('moving', S + '/static/music/moving-letter.m4a');
 
-words = {};
-jQuery.get(S + '/static/js/american-english.txt', function (data) {
-    var lines = data.split('\n');
-    for (var i = 0; i < lines.length; i++) {
-        var w = lines[i].trim();
-        if (w) words[w] = 1;
+// Dictionary: a Set filled in small chunks so parsing ~100k words never blocks a frame for long.
+var words = new Set();
+window.words = words;
+window.wordsReady = false;
+function isWord(w) {
+    return words.has(w);
+}
+(function loadWords() {
+    function ingest(data) {
+        var lines = data.split('\n'), i = 0;
+        function chunk() {
+            var end = Math.min(i + 5000, lines.length);
+            for (; i < end; i++) {
+                var w = lines[i].trim();
+                if (w) words.add(w);
+            }
+            if (i < lines.length) {
+                setTimeout(chunk, 0);
+            } else {
+                window.wordsReady = true;
+            }
+        }
+        chunk();
     }
-});
+    var url = S + '/static/js/american-english.txt';
+    if (window.fetch) {
+        fetch(url).then(function (r) { return r.text(); }).then(ingest, function () { jQuery.get(url, ingest); });
+    } else {
+        jQuery.get(url, ingest);
+    }
+})();
 
 function thGame(e, level, extra) {
     var p = {game: 'wordsmashing', level: level.urlkey || (level.is_multiplayer ? 'versus' : level.id),
@@ -43,6 +66,7 @@ var wordsmashing = new (function () {
             gameState.board = new gameon.Board(level.width, level.height, tiles);
 
             var $html = $(evutils.render('templates/shared/game.jinja2'));
+            $html.find('.gameon-board').addClass('ws-board');
             gameState.board.render($html.find('.gameon-board'));
             gameState.destruct = function () {
                 gameState.destroyed = true;
@@ -56,6 +80,7 @@ var wordsmashing = new (function () {
                     gameState._aiRaf = 0;
                 }
                 gameon.unblockUI();
+                $(window).off('.wsfit');
                 gameon.cleanBoards();
                 gameon.pauseSound("theme");
                 if (gameState.clock) {
@@ -328,8 +353,174 @@ var wordsmashing = new (function () {
             tile.reRender();
         }
 
+        // ---------- game feel helpers ----------
+        function boardTable() {
+            var $t = gameState.board && gameState.board.$target;
+            return $t ? $t.find('table')[0] : null;
+        }
+
+        function cellAt(y, x) {
+            var t = boardTable();
+            return t && t.rows[y] ? t.rows[y].cells[x] : null;
+        }
+
+        function buzz(pattern) {
+            try {
+                if (navigator.vibrate && gameState.touchUsed) navigator.vibrate(pattern);
+            } catch (e) {}
+        }
+
+        gameState.clearReach = function () {
+            var t = boardTable();
+            if (!t) return;
+            var marked = t.querySelectorAll('td.ws-reach');
+            for (var i = 0; i < marked.length; i++) marked[i].classList.remove('ws-reach');
+        };
+
+        gameState.showReach = function (tile) {
+            gameState.clearReach();
+            if (!tile || !gameState.board) return;
+            var reach = gameState.board.getAllReachableTilesFrom(tile);
+            for (var i = 0; i < reach.length; i++) {
+                var td = cellAt(reach[i].yPos, reach[i].xPos);
+                if (td) td.classList.add('ws-reach');
+            }
+        };
+
+        function flashClass(el, cls, ms) {
+            if (!el) return;
+            el.classList.remove(cls);
+            void el.offsetWidth;
+            el.classList.add(cls);
+            setTimeout(function () { el.classList.remove(cls); }, ms || 400);
+        }
+
+        gameState.invalidMove = function (target) {
+            flashClass(cellAt(target.yPos, target.xPos), 'ws-nope', 360);
+            var sel = gameState.currentSelected;
+            if (sel) {
+                var $el = gameState.board.getRenderedTile(sel.yPos, sel.xPos);
+                flashClass($el[0], 'ws-shake', 320);
+            }
+            buzz(35);
+        };
+
+        // Fit the board to the viewport: big tiles on phones, whole board visible on laptops.
+        gameState.fitBoard = function () {
+            var $b = gameState.$html && gameState.$html.find('.gameon-board');
+            var el = $b && $b[0];
+            if (!el || !document.body.contains(el)) return;
+            var vw = document.documentElement.clientWidth || window.innerWidth;
+            var parentW = el.parentNode ? el.parentNode.clientWidth : vw;
+            var availW = Math.min(vw, parentW || vw) - 12;
+            var top = el.getBoundingClientRect().top + (window.pageYOffset || 0);
+            var availH = window.innerHeight - top - 12;
+            if (availH < window.innerHeight * 0.55) availH = window.innerHeight * 0.55;
+            var cell = Math.floor(Math.min(availW / level.width, availH / level.height));
+            cell = Math.max(28, Math.min(cell, 78));
+            el.style.setProperty('--ws-cell', cell + 'px');
+            gameState.$html[0].style.setProperty('--ws-board-w', (cell * level.width) + 'px');
+        };
+
+        var fxQueue = {cells: [], msgs: [], quake: false};
+        gameState.fxQueue = fxQueue;
+
+        function fxLayer() {
+            var $t = gameState.board.$target;
+            var board = $t && $t[0];
+            if (!board) return null;
+            var layer = board.querySelector('.ws-fx');
+            if (!layer) {
+                layer = document.createElement('div');
+                layer.className = 'ws-fx';
+                board.appendChild(layer);
+            }
+            return layer;
+        }
+
+        var SHARD_COLORS = ['#ffd54f', '#ff7043', '#fff59d', '#4fc3f7', '#ffffff', '#ef5350'];
+
+        gameState.playFx = function () {
+            var cells = fxQueue.cells, msgs = fxQueue.msgs, quake = fxQueue.quake;
+            fxQueue.cells = [];
+            fxQueue.msgs = [];
+            fxQueue.quake = false;
+            if (gameon.noAnimation || (!cells.length && !msgs.length)) return;
+            var layer = fxLayer();
+            var table = boardTable();
+            if (!layer || !table) return;
+            var boardEl = layer.parentNode;
+            var bRect = boardEl.getBoundingClientRect();
+            var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var shardsPer = cells.length > 6 ? 3 : 5;
+            var sumX = 0, minY = 1e9;
+            for (var i = 0; i < cells.length; i++) {
+                var c = cells[i];
+                var td = table.rows[c.y] && table.rows[c.y].cells[c.x];
+                if (!td) continue;
+                var r = td.getBoundingClientRect();
+                var left = r.left - bRect.left, top = r.top - bRect.top;
+                sumX += left + r.width / 2;
+                if (top < minY) minY = top;
+                var ghost = document.createElement('div');
+                ghost.className = 'ws-fx__ghost';
+                ghost.style.cssText = 'left:' + (left + 2) + 'px;top:' + (top + 2) + 'px;width:' + (r.width - 4) + 'px;height:' + (r.height - 4) + 'px;animation-delay:' + (i * 35) + 'ms';
+                ghost.textContent = c.letter;
+                layer.appendChild(ghost);
+                (function (g) { setTimeout(function () { g.remove(); }, 650 + i * 35); })(ghost);
+                if (reduce || typeof ghost.animate !== 'function') continue;
+                for (var k = 0; k < shardsPer; k++) {
+                    var sh = document.createElement('div');
+                    sh.className = 'ws-fx__shard';
+                    sh.style.left = (left + r.width / 2 - 4) + 'px';
+                    sh.style.top = (top + r.height / 2 - 4) + 'px';
+                    sh.style.background = SHARD_COLORS[(i + k) % SHARD_COLORS.length];
+                    layer.appendChild(sh);
+                    var ang = Math.random() * Math.PI * 2, dist = r.width * (0.7 + Math.random() * 0.9);
+                    var dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist - r.width * 0.3;
+                    var a = sh.animate([
+                        {transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1},
+                        {transform: 'translate(' + dx + 'px,' + (dy + r.width * 0.8) + 'px) rotate(' + (Math.random() * 540 - 270) + 'deg) scale(.4)', opacity: 0}
+                    ], {duration: 520 + Math.random() * 220, delay: i * 35, easing: 'cubic-bezier(.15,.7,.4,1)', fill: 'both'});
+                    a.onfinish = (function (n) { return function () { n.remove(); }; })(sh);
+                }
+            }
+            if (msgs.length) {
+                var cx = cells.length ? sumX / cells.length : bRect.width / 2;
+                var y0 = cells.length ? Math.max(0, minY - (table.rows[0].cells[0].offsetHeight * 1.25)) : bRect.height * 0.35;
+                for (var m = 0; m < msgs.length; m++) {
+                    var w = document.createElement('div');
+                    w.className = 'ws-fx__word';
+                    w.innerHTML = msgs[m];
+                    var half = Math.min(cx, bRect.width - cx);
+                    w.style.left = (half < 90 ? bRect.width / 2 : cx) + 'px';
+                    w.style.top = (y0 + m * table.rows[0].cells[0].offsetHeight * 0.9) + 'px';
+                    w.style.animationDelay = (m * 180) + 'ms';
+                    layer.appendChild(w);
+                    (function (n, d) { setTimeout(function () { n.remove(); }, 1250 + d); })(w, m * 180);
+                }
+            }
+            if (quake && !reduce) {
+                boardEl.classList.remove('ws-quake');
+                void boardEl.offsetWidth;
+                boardEl.classList.add('ws-quake');
+                setTimeout(function () { boardEl.classList.remove('ws-quake'); }, 420);
+            }
+            if (cells.length) buzz(quake ? [25, 40, 45] : 25);
+        };
+
+        gameState.clearRenderFlags = function () {
+            var tiles = gameState.board.tiles;
+            for (var i = 0; i < tiles.length; i++) {
+                tiles[i].fxSpawn = false;
+                tiles[i].fxGrow = false;
+                tiles[i].fxLand = false;
+            }
+        };
+
         gameState.currentSelected = null;
         gameState.unselectAll = function () {
+            gameState.clearReach();
             if (!gameState.currentSelected) {
                 return;
             }
@@ -354,7 +545,12 @@ var wordsmashing = new (function () {
                 //moveto this
                 var movingTile = gameState.currentSelected;
                 var path = gameState.board.getPathFromTo(movingTile, self);
+                if (!path) {
+                    gameState.invalidMove(self);
+                    return;
+                }
                 if (path) {
+                    gameState.clearReach();
                     var animationSpeed = 48;
                     if (gameState.players_turn == 2 && level.computer_blue_opponent) {
                         animationSpeed = 60;
@@ -367,6 +563,7 @@ var wordsmashing = new (function () {
                             return;
                         }
                         gameState.board.swapTiles(movingTile, self);
+                        movingTile.fxLand = true;
                         gameState.isAnimating = false;
                         gameState.endHandler.turnEnd(movingTile);
                         gameon.muteSound('moving');
@@ -420,10 +617,13 @@ var wordsmashing = new (function () {
                             gameState.unselectAll();
                             self.selected = true;
                             gameState.currentSelected = self;
+                            gameState.showReach(self);
+                            buzz(8);
                         }
                         else {
                             gameState.currentSelected = null;
                             self.selected = false;
+                            gameState.clearReach();
                         }
                         updateSelectionVisual(self);
                     };
@@ -456,11 +656,13 @@ var wordsmashing = new (function () {
                 }
                 if (self.halfgrown) {
                     btnStyle += ' btn-sm disabled';
-                    return '<div class="grower"><button type="button" class="' + btnStyle + '">' + self.letter +
+                    return '<div class="grower' + (self.fxSpawn ? ' ws-spawn' : '') + '"><button type="button" class="' + btnStyle + '" tabindex="-1" aria-hidden="true">' + self.letter +
                         '</button></div>';
                 }
                 else {
                     btnStyle += ' btn-lg';
+                    if (self.fxGrow) btnStyle += ' ws-grow';
+                    else if (self.fxLand) btnStyle += ' ws-land';
                 }
                 return '<button type="button" class="' + btnStyle + '">' + self.letter +
                     '<div class="gameon-btn-extra">' + self.points + '</div></button>';
@@ -494,17 +696,25 @@ var wordsmashing = new (function () {
             };
 
             function showScore(word, score) {
-                gameState.board.fadingPopup('<button type="button" class="btn btn-success">' +
-                    gameon.wordutils.capitaliseFirstLetter(word) + ' ' + score + ' Points!</button>');
+                fxQueue.msgs.push(word.toUpperCase() + '<small>+' + score + '</small>');
             }
 
             function showDouble() {
-                gameState.board.fadingPopup('<button type="button" class="btn btn-success">Double Points!</button>');
+                fxQueue.quake = true;
+                fxQueue.msgs.push('DOUBLE!<small>x2 points</small>');
             }
 
             function getCombo(comboCount) {
-                gameState.board.fadingPopup('<button type="button" class="btn btn-success">' + comboCount + 'X Combo. ' + comboCount + ' Points!</button>');
+                if (comboCount >= 3) fxQueue.quake = true;
+                fxQueue.msgs.push(comboCount + 'x COMBO<small>+' + comboCount + '</small>');
                 return comboCount;
+            }
+
+            function recordSmash(y, x) {
+                var t = gameState.board.getTile(y, x);
+                if (t && t.letter && !t.halfgrown) {
+                    fxQueue.cells.push({y: y, x: x, letter: t.letter});
+                }
             }
 
             function growTiles() {
@@ -654,12 +864,14 @@ var wordsmashing = new (function () {
             endSelf.turnEnd = function (endTile) {
                 function removeHword(start, end) {
                     for (var k = start; k <= end; k++) {
+                        recordSmash(endTile.yPos, k);
                         gameState.board.setTile(endTile.yPos, k, new EmptyTile())
                     }
                 }
 
                 function removeVword(start, end) {
                     for (var k = start; k <= end; k++) {
+                        recordSmash(k, endTile.xPos);
                         gameState.board.setTile(k, endTile.xPos, new EmptyTile())
                     }
                 }
@@ -671,6 +883,9 @@ var wordsmashing = new (function () {
                 var removeTheHword = false;
 
                 growTiles();
+                for (var gi = 0; gi < gameState.board.tiles.length; gi++) {
+                    if (gameState.board.tiles[gi].justgrown) gameState.board.tiles[gi].fxGrow = true;
+                }
                 //check for good words.
 
                 ////////////////check horizontally then vertically
@@ -724,7 +939,7 @@ var wordsmashing = new (function () {
                             var reversepossibleword = possibleword.reverse();
                             var currentWordScores = false;
 
-                            if (words[possibleword]) {
+                            if (isWord(possibleword)) {
 
                                 var isRequired = isRequiredWord(possibleword);
                                 if (isRequired) {
@@ -739,7 +954,7 @@ var wordsmashing = new (function () {
                                     showScore(possibleword, currentWordsScore)
                                 }
                             }
-                            if (!currentWordScores && words[reversepossibleword]) {
+                            if (!currentWordScores && isWord(reversepossibleword)) {
 
                                 var isRequired = isRequiredWord(reversepossibleword);
                                 if (isRequired) {
@@ -809,7 +1024,7 @@ var wordsmashing = new (function () {
                             possibleword = possibleword.toLowerCase();
                             var reversepossibleword = possibleword.reverse();
                             var currentWordScores = false;
-                            if (words[possibleword]) {
+                            if (isWord(possibleword)) {
 
                                 var isRequired = isRequiredWord(possibleword);
                                 if (isRequired) {
@@ -824,7 +1039,7 @@ var wordsmashing = new (function () {
                                     showScore(possibleword, currentWordsScore)
                                 }
                             }
-                            if (!currentWordScores && words[reversepossibleword]) {
+                            if (!currentWordScores && isWord(reversepossibleword)) {
 
                                 var isRequired = isRequiredWord(reversepossibleword);
                                 if (isRequired) {
@@ -916,6 +1131,7 @@ var wordsmashing = new (function () {
 
                         if (!gameState.board.getTile(y, x).letter && !gameState.board.getTile(y, x).blocked) {
                             if (growers[currpos].letter) {
+                                growers[currpos].fxSpawn = true;
                                 gameState.board.setTile(y, x, growers[currpos])
                             }
                             currpos++
@@ -936,6 +1152,8 @@ var wordsmashing = new (function () {
                 }
 
                 gameState.board.render();
+                gameState.clearRenderFlags();
+                gameState.playFx();
                 if (triggerAi && !gameState.destroyed) {
                     gameState.aiHandler.makeAiMove();
                 }
@@ -1006,13 +1224,13 @@ var wordsmashing = new (function () {
                             }
                             possibleword = possibleword.toLowerCase();
 
-                            if (words[possibleword]) {
+                            if (isWord(possibleword)) {
                                 //scoreword
                                 matches = 1;
                                 scores = gameon.wordutils.scoreWord(possibleword);
                                 currentMovesScore += scores;
                             }
-                            else if (words[possibleword.reverse()]) {
+                            else if (isWord(possibleword.reverse())) {
                                 //scoreword
                                 matches = 1;
                                 scores = gameon.wordutils.scoreWord(possibleword);
@@ -1071,14 +1289,14 @@ var wordsmashing = new (function () {
                                 possibleword += gameState.board.getTile(j, endTile.xPos).letter
                             }
                             possibleword = possibleword.toLowerCase();
-                            if (words[possibleword]) {
+                            if (isWord(possibleword)) {
                                 //scoreword
                                 matches++;
                                 var currentWordsScore = gameon.wordutils.scoreWord(possibleword);
                                 scores += currentWordsScore;
                                 currentMovesScore += currentWordsScore;
                             }
-                            else if (words[possibleword.reverse()]) {
+                            else if (isWord(possibleword.reverse())) {
                                 //scoreword
                                 matches++;
                                 var currentWordsScore = gameon.wordutils.scoreWord(possibleword);
@@ -1106,7 +1324,20 @@ var wordsmashing = new (function () {
             };
 
 
+            // Let the final smash / score FX play before leaving the board.
             endSelf.gameOver = function () {
+                if (gameState.gameOverPending || gameState.destroyed) return;
+                gameState.gameOverPending = true;
+                gameState.isAnimating = true;
+                gameState.clearReach();
+                if (gameState.clock && typeof gameState.clock.pause === 'function') gameState.clock.pause();
+                var delay = gameon.noAnimation ? 0 : (fxQueue.cells.length || fxQueue.msgs.length ? 1250 : 450);
+                setTimeout(function () {
+                    if (!gameState.destroyed) endSelf.finishGame();
+                }, delay);
+            };
+
+            endSelf.finishGame = function () {
                 if (!gameState.thDone) {
                     gameState.thDone = true;
                     thGame('game_completed', level, {score: gameState.starBar.getScore(), stars: gameState.starBar.numStars, won: !!gameState.starBar.hasWon()});
@@ -1164,7 +1395,7 @@ var wordsmashing = new (function () {
                     for (var s = start; s <= endMax; s++) {
                         var w = '';
                         for (var k = s; k < s + len; k++) w += letters[rowBase + k];
-                        if (words[w] || words[reverseStr(w)]) {
+                        if (isWord(w) || isWord(reverseStr(w))) {
                             matches++;
                             totalScore += gameon.wordutils.scoreWord(w);
                             break hflat;
@@ -1185,7 +1416,7 @@ var wordsmashing = new (function () {
                     for (var vs = vstart; vs <= vendMax; vs++) {
                         var vw = '';
                         for (var vk = vs; vk < vs + vlen; vk++) vw += letters[vk * W + ex];
-                        if (words[vw] || words[reverseStr(vw)]) {
+                        if (isWord(vw) || isWord(reverseStr(vw))) {
                             matches++;
                             totalScore += gameon.wordutils.scoreWord(vw);
                             break vflat;
@@ -1200,7 +1431,7 @@ var wordsmashing = new (function () {
             }
 
             AISelf.makeAiMove = function () {
-                if (gameState.destroyed) {
+                if (gameState.destroyed || gameState.gameOverPending) {
                     return;
                 }
 
@@ -1339,6 +1570,22 @@ var wordsmashing = new (function () {
         gameState.render = function (target) {
             gameState.$target = $(target);
             gameState.$target.html(gameState.$html);
+            gameState.$html[0].addEventListener('touchstart', function () { gameState.touchUsed = true; }, {capture: true, once: true, passive: true});
+            // Whole cell is the tap target (growers and tile edges included); inner tiles stop propagation.
+            gameState.$html.find('.gameon-board').on('mousedown touchstart', 'td', function (evt) {
+                var inner = this.querySelector('[data-yx]');
+                if (!inner || gameState.destroyed) return;
+                evt.preventDefault();
+                gameState.board.click(inner);
+            });
+            gameState.fitBoard();
+            // fonts/images above the board can shift it; refit once layout settles
+            setTimeout(gameState.fitBoard, 60);
+            var fitTimer = 0;
+            $(window).off('.wsfit').on('resize.wsfit orientationchange.wsfit', function () {
+                clearTimeout(fitTimer);
+                fitTimer = setTimeout(gameState.fitBoard, 120);
+            });
         };
 
         construct();
