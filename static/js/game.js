@@ -44,7 +44,24 @@ var wordsmashing = new (function () {
 
             var $html = $(evutils.render('templates/shared/game.jinja2'));
             gameState.board.render($html.find('.gameon-board'));
+            gameState.fitBoard = function () {
+                var $wrap = $html.filter(function () { return this.nodeType === 1; }).first();
+                var wrap = $wrap[0];
+                if (!wrap || !wrap.style) return;
+                var vw = window.innerWidth || document.documentElement.clientWidth;
+                if (vw >= 600) {
+                    $wrap.removeClass('ws-fit');
+                    return;
+                }
+                var cell = Math.floor(Math.min(vw - 16, 560) / level.width);
+                cell = Math.max(34, Math.min(cell, 76));
+                wrap.style.setProperty('--ws-cell', cell + 'px');
+                $wrap.addClass('ws-fit');
+            };
+            gameState.fitBoard();
+            $(window).on('resize.wsfit orientationchange.wsfit', gameState.fitBoard);
             gameState.destruct = function () {
+                $(window).off('.wsfit');
                 gameState.destroyed = true;
                 gameState.isAnimating = false;
                 if (gameState._aiTimer) {
@@ -176,7 +193,7 @@ var wordsmashing = new (function () {
                     $renderedTile.attr('data-toggle', 'popover');
                     $renderedTile.attr('data-placement', 'top');
                     $renderedTile.attr('data-trigger', 'manual');
-                    $renderedTile.attr('data-content', 'Click a letter to select it');
+                    $renderedTile.attr('data-content', 'Tap a letter to pick it up');
 
                     return $renderedTile;
                 };

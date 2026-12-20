@@ -77,7 +77,21 @@
     };
 
 
-    $(document).on('click', 'a:not([data-bypass])', function (e) {
+    APP.quickPlay = function () {
+        gameon.getUser(function (user) {
+            var levels = fixtures.LEVELS;
+            var idx = Math.max(0, Math.min(user.levels_unlocked || 0, levels.length - 1));
+            APP.gotoLevel(levels[idx]);
+        });
+        return false;
+    };
+
+    $(document).on('click', 'a[data-quickplay]', function (e) {
+        e.preventDefault();
+        APP.quickPlay();
+    });
+
+    $(document).on('click', 'a:not([data-bypass]):not([data-quickplay])', function (e) {
         var href = $(this).prop('href');
         var root = location.protocol + '//' + location.host + '/';
         if (root === href.slice(0, root.length)) {
