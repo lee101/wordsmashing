@@ -8,6 +8,7 @@
 
         render: function () {
             this.$el.html(evutils.render('templates/shared/start.jinja2'));
+            this.$el.find('.ws-daily-meta').text(wsDaily.metaText());
 
             return this;
         }
@@ -125,6 +126,14 @@
         }
     });
 
+    APP.Views['/daily'] = Backbone.View.extend({
+        render: function () {
+            APP.game = new wordsmashing.Game(wsDaily.level());
+            APP.game.render(this.$el);
+            return this;
+        }
+    });
+
     APP.Views['/done-level'] = Backbone.View.extend({
         initialize: function (options) {
             this.starBar = options.args[0];
@@ -145,6 +154,9 @@
                 self.starBar2.render($html.find('.mm-starbar2'));
             }
             $html.find('.gameon-starbar__center-message').hide();
+            if (self.level && self.level.daily) {
+                return self.renderDaily($html);
+            }
             var shareText = self.level && self.level.is_multiplayer ?
                 'I just played a Word Smashing versus match. Think you can beat me?' :
                 'I scored ' + self.starBar.getScore() + ' points on Word Smashing' +
@@ -224,6 +236,20 @@
             $('.mm-responsivead-bottom').show();
 
             return self;
+        },
+        renderDaily: function ($html) {
+            var r = wsDaily.record(this.starBar.getScore(), this.starBar.numStars);
+            wsDaily.renderResult($html.find('.ws-daily-result'), r);
+            $html.find('[data-share]').attr('data-share-text', wsDaily.shareText(r)).attr('data-share-url', location.origin + '/daily').text('Share daily score');
+            $html.find('#mm-next-level').parent().hide();
+            $html.find('#mm-replay').parent().removeClass('left').addClass('text-center');
+            $html.find('#mm-replay').text('Retry daily').click(function () {
+                APP.router.daily();
+            });
+            $html.find('.mm-end-message p').text(r.isBest && r.tries > 1 ? 'New best today!' : this.starBar.numStars >= 1 ? 'Nice smashing!' : 'Daily done!').fadeIn();
+            gameon.loopSound(this.starBar.numStars >= 1 ? 'win' : 'score');
+            $('.mm-responsivead-bottom').show();
+            return this;
         },
         isLastLevel: function (lvl) {
             return lvl.id === fixtures.LEVELS[fixtures.LEVELS.length - 1].id;

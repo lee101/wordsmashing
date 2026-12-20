@@ -142,7 +142,7 @@ window.wsSfx = wsSfx;
 
 function thGame(e, level, extra) {
     var p = {game: 'wordsmashing', level: level.urlkey || (level.is_multiplayer ? 'versus' : level.id),
-        mode: level.urlkey ? 'learn-english' : (level.is_multiplayer ? (level.computer_blue_opponent ? 'versus-1player' : 'versus-2player') : 'campaign')};
+        mode: level.daily ? 'daily' : level.urlkey ? 'learn-english' : (level.is_multiplayer ? (level.computer_blue_opponent ? 'versus-1player' : 'versus-2player') : 'campaign')};
     if (level.difficulty && window.fixtures) p.difficulty = fixtures.difficultyIdToName(level.difficulty);
     for (var k in extra) p[k] = extra[k];
     try { window.th && window.th('track', e, p); } catch (x) {}
@@ -154,6 +154,15 @@ var wordsmashing = new (function () {
 
     self.Game = function (level) {
         var gameState = {};
+        gameState.rng = level.daily ? wsDaily.rng(level.seed) : null;
+        function seeded(fn) {
+            return function () {
+                if (!gameState.rng) return fn.apply(this, arguments);
+                var orig = Math.random;
+                Math.random = gameState.rng;
+                try { return fn.apply(this, arguments); } finally { Math.random = orig; }
+            };
+        }
 
         function construct() {
             thGame('game_started', level);
@@ -210,7 +219,10 @@ var wordsmashing = new (function () {
 
                 gameState.starBar.render($html.find('.mm-starbar'));
             }
-            gameState.starBar.setCenterMessage(level.min_num_letters_in_a_word + '+ letter words');
+            gameState.starBar.setCenterMessage(level.daily ? 'Daily ' + level.day : level.min_num_letters_in_a_word + '+ letter words');
+            if (level.daily) {
+                $html.find('.mm-end-condition').after($('<p class="ws-daily-tip" role="status"/>').text('Daily challenge: same starting board for everyone today. ' + level.moves + ' moves, 3+ letter words.'));
+            }
 
 
             gameon.renderVolumeTo($html.find('.mm-volume'));
@@ -282,7 +294,7 @@ var wordsmashing = new (function () {
 
         }
 
-        gameState.initialBoardTiles = function () {
+        gameState.initialBoardTiles = seeded(function () {
             var tiles = [];
             if (level.id == 1) {
                 var firstTile = new MainTile('D', true);
@@ -430,7 +442,7 @@ var wordsmashing = new (function () {
                 }
             }
             return tilesWithLockedSpaces;
-        };
+        });
         function addGrowersTo(tiles) {
             for (var i = 0; i < level.growth_rate; i++) {
                 var isRed = true;
@@ -1228,9 +1240,10 @@ var wordsmashing = new (function () {
                 for (var i = 0; i < numspaces - level.growth_rate; i++) {
                     growers.push(new EmptyTile())
                 }
-                addGrowersTo(growers);
-
-                gameon.shuffle(growers);
+                seeded(function () {
+                    addGrowersTo(growers);
+                    gameon.shuffle(growers);
+                })();
                 //place them
                 var currpos = 0;
                 for (var y = 0; y < level.height; y++) {
@@ -1704,3 +1717,79 @@ var wordsmashing = new (function () {
 
     return self;
 })();
+
+var wsDaily = (function () {
+    var KEY = 'ws_daily_v1';
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function today() { return dayKey(new Date()); }
+    function yesterday() { var d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); }
+    function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+    function save(st) { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+    function hash(str) {
+        var h = 2166136261;
+        for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return h >>> 0;
+    }
+    function currentStreak(st) {
+        return st.last === today() || st.last === yesterday() ? (st.streak || 0) : 0;
+    }
+    return {
+        today: today,
+        hash: hash,
+        rng: function (seed) {
+            var a = seed >>> 0;
+            return function () {
+                a = (a + 0x6D2B79F5) >>> 0;
+                var t = a;
+                t = Math.imul(t ^ (t >>> 15), t | 1);
+                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        },
+        level: function () {
+            var day = today();
+            return {
+                id: 'daily', daily: true, day: day, seed: hash('ws-daily-' + day),
+                blocked_spaces: [], locked_spaces: [], growth_rate: 3, difficulty: 1,
+                moves: 20, time_left: null, num_start_letters: 14, height: 9, width: 9,
+                star_rating: [60, 80, 100, 120], min_num_letters_in_a_word: 3
+            };
+        },
+        record: function (score, stars) {
+            var st = load(), t = today();
+            if (st.last !== t) {
+                st.streak = st.last === yesterday() ? (st.streak || 0) + 1 : 1;
+                st.last = t;
+                st.best = 0;
+                st.tries = 0;
+            }
+            st.tries = (st.tries || 0) + 1;
+            var isBest = score > (st.best || 0);
+            if (isBest) st.best = score;
+            st.longest = Math.max(st.longest || 0, st.streak);
+            save(st);
+            return {day: t, score: score, stars: stars, best: st.best, isBest: isBest, streak: st.streak, longest: st.longest, tries: st.tries};
+        },
+        metaText: function () {
+            var st = load(), s = currentStreak(st);
+            if (st.last === today()) return 'Best today ' + st.best + ' \u00b7 ' + s + ' day streak';
+            if (s) return 'Keep your ' + s + ' day streak';
+            return 'New board every day';
+        },
+        renderMeta: function () { $('.ws-daily-meta').text(this.metaText()); },
+        shareText: function (r) {
+            return 'Word Smashing daily ' + r.day + ': ' + r.score + ' points' +
+                (r.stars ? ', ' + r.stars + ' star' + (r.stars > 1 ? 's' : '') : '') +
+                (r.streak > 1 ? ', ' + r.streak + ' day streak' : '') + '. Same starting board for everyone today. Can you beat me?';
+        },
+        renderResult: function ($el, r) {
+            $el.empty().removeAttr('hidden')
+                .append($('<h2/>').text('Daily challenge ' + r.day))
+                .append($('<p/>').text('Score ' + r.score + (r.isBest && r.tries > 1 ? ' \u00b7 new best today' : ' \u00b7 best today ' + r.best)))
+                .append($('<p class="ws-daily-streak"/>').text(r.streak + ' day streak' + (r.longest > r.streak ? ' \u00b7 longest ' + r.longest : '')))
+                .append($('<p class="ws-daily-next"/>').text('A new board unlocks at midnight.'));
+        }
+    };
+})();
+$(function () { wsDaily.renderMeta(); });
