@@ -1,5 +1,5 @@
 var S = window.STATIC_URL || '';
-gameon.loadSound('theme', 'https://commondatastorage.googleapis.com/wordsmashing%2Fws-piano-theme2.mp3');
+gameon.loadSound('theme', S + '/static/music/ws-theme-loop.mp3');
 gameon.loadSound('score', S + '/gameon/static/music/star.mp3');
 gameon.loadSound('win', S + '/gameon/static/music/winning-level.mp3');
 gameon.loadSound('moved', S + '/static/music/moved-letter.m4a');
@@ -36,6 +36,109 @@ function isWord(w) {
         jQuery.get(url, ingest);
     }
 })();
+
+// Synthesized SFX (WebAudio): zero download, instant, follows the gameon mute/volume.
+var wsSfx = (function () {
+    var ctx = null, master = null, noiseBuf = null;
+    function ac() {
+        if (ctx) return ctx;
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        try { ctx = new AC(); } catch (e) { return null; }
+        master = ctx.createGain();
+        master.connect(ctx.destination);
+        var len = Math.floor(ctx.sampleRate * 0.4);
+        noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        var d = noiseBuf.getChannelData(0);
+        for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        return ctx;
+    }
+    function unlock() {
+        var c = ac();
+        if (c && c.state === 'suspended') c.resume();
+    }
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
+    function ready() {
+        if (window.gameon && gameon.isMuted && gameon.isMuted()) return null;
+        var c = ac();
+        if (!c || c.state !== 'running') return null;
+        var v = window.gameon && gameon.getVolume ? gameon.getVolume() : 0.4;
+        master.gain.value = Math.min(1, v * 1.6);
+        return c;
+    }
+    function tone(c, type, f0, f1, t0, dur, vol) {
+        var o = c.createOscillator(), g = c.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(f0, t0);
+        if (f1) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g);
+        g.connect(master);
+        o.start(t0);
+        o.stop(t0 + dur + 0.02);
+    }
+    function noise(c, t0, dur, freq, q, vol) {
+        var src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = noiseBuf;
+        f.type = 'bandpass';
+        f.frequency.value = freq;
+        f.Q.value = q;
+        g.gain.setValueAtTime(vol, t0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(f);
+        f.connect(g);
+        g.connect(master);
+        src.start(t0);
+        src.stop(t0 + dur + 0.02);
+    }
+    var PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
+    function note(semi) {
+        return 523.25 * Math.pow(2, semi / 12);
+    }
+    return {
+        select: function () {
+            var c = ready();
+            if (c) tone(c, 'triangle', 880, 1320, c.currentTime, 0.07, 0.16);
+        },
+        invalid: function () {
+            var c = ready();
+            if (!c) return;
+            var t = c.currentTime;
+            tone(c, 'square', 180, 120, t, 0.13, 0.06);
+            tone(c, 'square', 150, 95, t + 0.09, 0.14, 0.05);
+        },
+        land: function () {
+            var c = ready();
+            if (!c) return;
+            var t = c.currentTime;
+            tone(c, 'sine', 240, 110, t, 0.09, 0.22);
+            noise(c, t, 0.05, 900, 1.2, 0.1);
+        },
+        smash: function (letters, combo) {
+            var c = ready();
+            if (!c) return;
+            var t = c.currentTime;
+            noise(c, t, 0.22, 2400, 0.7, 0.3);
+            tone(c, 'sine', 170, 55, t, 0.26, 0.35);
+            var base = Math.min(combo || 0, 4) * 2;
+            var n = Math.min(letters, 7);
+            for (var i = 0; i < n; i++) {
+                tone(c, 'triangle', note(PENTA[Math.min(i + base, PENTA.length - 1)]), 0, t + 0.05 + i * 0.055, 0.2, 0.14);
+            }
+        },
+        fanfare: function (big) {
+            var c = ready();
+            if (!c) return;
+            var t = c.currentTime;
+            var seq = big ? [0, 4, 7, 12, 16, 19, 24] : [0, 4, 7, 12];
+            for (var i = 0; i < seq.length; i++) tone(c, 'triangle', note(seq[i]), 0, t + i * 0.08, 0.32, 0.16);
+        }
+    };
+})();
+window.wsSfx = wsSfx;
 
 function thGame(e, level, extra) {
     var p = {game: 'wordsmashing', level: level.urlkey || (level.is_multiplayer ? 'versus' : level.id),
@@ -402,6 +505,7 @@ var wordsmashing = new (function () {
                 var $el = gameState.board.getRenderedTile(sel.yPos, sel.xPos);
                 flashClass($el[0], 'ws-shake', 320);
             }
+            wsSfx.invalid();
             buzz(35);
         };
 
@@ -441,10 +545,12 @@ var wordsmashing = new (function () {
         var SHARD_COLORS = ['#ffd54f', '#ff7043', '#fff59d', '#4fc3f7', '#ffffff', '#ef5350'];
 
         gameState.playFx = function () {
-            var cells = fxQueue.cells, msgs = fxQueue.msgs, quake = fxQueue.quake;
+            var cells = fxQueue.cells, msgs = fxQueue.msgs, quake = fxQueue.quake, combo = fxQueue.combo;
             fxQueue.cells = [];
             fxQueue.msgs = [];
             fxQueue.quake = false;
+            fxQueue.combo = 0;
+            if (cells.length) wsSfx.smash(cells.length, combo);
             if (gameon.noAnimation || (!cells.length && !msgs.length)) return;
             var layer = fxLayer();
             var table = boardTable();
@@ -618,6 +724,7 @@ var wordsmashing = new (function () {
                             self.selected = true;
                             gameState.currentSelected = self;
                             gameState.showReach(self);
+                            wsSfx.select();
                             buzz(8);
                         }
                         else {
@@ -706,6 +813,7 @@ var wordsmashing = new (function () {
 
             function getCombo(comboCount) {
                 if (comboCount >= 3) fxQueue.quake = true;
+                fxQueue.combo = comboCount;
                 fxQueue.msgs.push(comboCount + 'x COMBO<small>+' + comboCount + '</small>');
                 return comboCount;
             }
@@ -782,9 +890,8 @@ var wordsmashing = new (function () {
             }
 
             endSelf.addToScore = function (score) {
-                gameon.playSound('moved');
-                if (score) {
-                    gameon.playSound('score');
+                if (!score) {
+                    wsSfx.land();
                 }
                 if (gameState.players_turn == 1) {
                     gameState.starBar.addMoveScoring(score);
@@ -1357,6 +1464,9 @@ var wordsmashing = new (function () {
                     });
                 }
 
+                if (gameState.starBar.hasWon()) {
+                    wsSfx.fanfare(gameState.starBar.numStars >= 3);
+                }
                 gameState.destruct();
                 APP.doneLevel(gameState.starBar, gameState.starBar2, level);
             };
