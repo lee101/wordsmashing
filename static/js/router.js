@@ -49,6 +49,10 @@
             APP.router.versus2player();
             return false;
         }
+        else if (level.daily) {
+            APP.router.daily();
+            return false;
+        }
         else if (level.required_words) {
             APP.router.learnenglishlevelkey(level.urlkey);
             return false
@@ -188,6 +192,7 @@
     });
     jQuery.extend(routes, {
         //pages needing js rendering
+        'daily': 'daily',
         'versus/1player': 'versus1player',
         'versus/2player': 'versus2player',
         'learn-english/:levelkey': 'learnenglishlevelkey',
@@ -206,6 +211,7 @@
         'classic': defaultHandler('/classic'),
         'versus': defaultHandler('/versus'),
         'learnenglishlevelkey': defaultHandler('/learn-english/:levelkey'),
+        'daily': defaultHandler('/daily'),
         'versus1player': defaultHandler('/versus/1player'),
         'versus2player': defaultHandler('/versus/2player'),
         'instructions': defaultHandler('/instructions'),

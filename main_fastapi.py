@@ -156,6 +156,10 @@ async def terms(request: Request, noads: bool = True):
 async def versus(request: Request, subpath: str = None, noads: bool = True):
     return templates.TemplateResponse('templates/versus.jinja2', get_template_values(request, noads=noads))
 
+@app.get('/daily', response_class=HTMLResponse)
+async def daily(request: Request, noads: bool = True):
+    return templates.TemplateResponse('templates/index.jinja2', get_template_values(request, noads=noads))
+
 @app.get('/timed', response_class=HTMLResponse)
 async def timed(request: Request, noads: bool = True):
     return templates.TemplateResponse('templates/index.jinja2', get_template_values(request, noads=noads))

@@ -52,11 +52,16 @@ class PageRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_key_pages(self):
         for path in ("/versus", "/campaign", "/about", "/contact", "/privacy", "/terms",
-                     "/learn-english", "/games", "/multiplayer"):
+                     "/learn-english", "/games", "/multiplayer", "/daily"):
             with self.subTest(path=path):
                 status, _, body = await asgi_get(path)
                 self.assertEqual(status, 200)
                 self.assertGreater(len(body), 0)
+
+    async def test_daily_page_links_daily_challenge(self):
+        status, _, body = await asgi_get("/daily")
+        self.assertEqual(status, 200)
+        self.assertIn(b'href="/daily"', body)
 
     async def test_learn_english_level_renders(self):
         status, _, body = await asgi_get("/learn-english/colors")
