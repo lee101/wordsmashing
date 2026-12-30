@@ -35,17 +35,15 @@ nosetests.xml
 sellerinfo.py
 static/js/templates.js
 wordsmashing.db
-monitors/monitor_site.log
 
-# Monitoring runtime state & logs
-.monitoring/
-monitoring/logs/
-monitoring/state/
-monitoring/errors/
-monitor/logs/
-monitors/*.log
 gameon.db*
 node_modules/
 package-lock.json
 wordsmashing.db-*
 visualbench/shots/
+
+# Host operations are maintained outside public source.
+/monitoring/
+/.monitoring/
+/monitors/
+/monitor/
